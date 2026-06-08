@@ -1,6 +1,7 @@
 #pragma once
 #include "RigidBody.h"
 #include "SoftBody.h"
+#include "SPHFluid.h"
 #include "Recorder.h"
 #include <SFML/Graphics.hpp>
 #include <string>
@@ -22,7 +23,9 @@ public:
     // 绘制UI面板
     void drawUI(int objectCount, float fps, bool paused,
                 Recorder::State recState, int recFrames,
-                const std::string& currentShape);
+                const std::string& currentShape,
+                int fluidParticles, bool faucetActive,
+                const SPHParams& fluidParams);
 
     // 绘制鼠标拖拽力的线
     void drawForceLine(const Vec2& start, const Vec2& end);

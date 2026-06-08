@@ -120,20 +120,17 @@ CollisionInfo Collision::polygonVsPolygon(RigidBody& a, RigidBody& b) {
 
             float overlapAB = maxA - minB;
             float overlapBA = maxB - minA;
-
-            float currentOverlap;
-            Vec2 currentAxis;
-            if (overlapAB < overlapBA) {
-                currentOverlap = overlapAB;
-                currentAxis = axis;
-            } else {
-                currentOverlap = overlapBA;
-                currentAxis = axis * -1.0f;
-            }
+            float currentOverlap = std::min(overlapAB, overlapBA);
 
             if (currentOverlap < minOverlap) {
                 minOverlap = currentOverlap;
-                bestAxis = currentAxis;
+                // 法线始终从a指向b(使位置修正方向一致)
+                Vec2 centerDir = b.position - a.position;
+                if (centerDir.dot(axis) < 0) {
+                    bestAxis = axis * -1.0f;
+                } else {
+                    bestAxis = axis;
+                }
             }
         }
         return true;
@@ -382,9 +379,9 @@ void Collision::resolveCollision(RigidBody& a, RigidBody& b, const CollisionInfo
 }
 
 void Collision::positionalCorrection(RigidBody& a, RigidBody& b, const CollisionInfo& info) {
-    const float percent = 0.4f;
-    const float slop = 0.01f;
-    const float maxCorrection = 50.0f;  // 单次最大修正距离
+    const float percent = 0.6f;
+    const float slop = 0.5f;
+    const float maxCorrection = 50.0f;
 
     float totalInvMass = a.invMass + b.invMass;
     if (totalInvMass < EPSILON) return;

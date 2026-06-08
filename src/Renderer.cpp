@@ -156,14 +156,16 @@ void Renderer::drawFrameState(const FrameState& frame) {
 
 void Renderer::drawUI(int objectCount, float fps, bool paused,
                       Recorder::State recState, int recFrames,
-                      const std::string& currentShape) {
+                      const std::string& currentShape,
+                      int fluidParticles, bool faucetActive,
+                      const SPHParams& fluidParams) {
     if (!fontLoaded) return;
 
     float panelX = 10.0f;
     float panelY = 10.0f;
 
-    // 背景面板
-    sf::RectangleShape panel(sf::Vector2f{280.0f, 260.0f});
+    // 背景面板(加高以容纳流体信息)
+    sf::RectangleShape panel(sf::Vector2f{280.0f, 360.0f});
     panel.setPosition(sf::Vector2f{panelX, panelY});
     panel.setFillColor(sf::Color(20, 20, 30, 200));
     panel.setOutlineColor(sf::Color(80, 80, 120));
@@ -205,13 +207,29 @@ void Renderer::drawUI(int objectCount, float fps, bool paused,
     else if (recState == Recorder::State::Playing) recStr = "[\xe5\x9b\x9e\xe6\x94\xbe\xe4\xb8\xad]";
     else recStr = "[\xe7\xa9\xba\xe9\x97\xb2]";
     drawText(recStr, panelX + 10, y, 13, sf::Color(255, 200, 50));
-    y += lineH + 8;
+    y += lineH + 4;
+
+    // 流体信息
+    ss.str(""); ss << "\xe6\xb5\x81\xe4\xbd\x93\xe7\xb2\x92\xe5\xad\x90: " << fluidParticles;
+    drawText(ss.str(), panelX + 10, y, 13, sf::Color(100, 180, 255));
+    y += lineH;
+
+    ss.str(""); ss << "\xe6\xb0\xb4\xe9\xbe\x99\xe5\xa4\xb4: " << (faucetActive ? "[\xe5\xbc\x80\xe5\x90\xaf]" : "[\xe5\x85\xb3\xe9\x97\xad]");
+    drawText(ss.str(), panelX + 10, y, 13, faucetActive ? sf::Color(50, 255, 150) : sf::Color(150, 150, 150));
+    y += lineH;
+
+    ss.str(""); ss << "\xe7\xb2\x98\xe6\x80\xa7:" << (int)fluidParams.viscosity
+                   << " \xe5\xaf\x86\xe5\xba\xa6:" << (int)fluidParams.restDensity;
+    drawText(ss.str(), panelX + 10, y, 11, sf::Color(180, 180, 200));
+    y += lineH + 4;
 
     drawText("--- \xe6\x93\x8d\xe4\xbd\x9c\xe6\x8f\x90\xe7\xa4\xba ---", panelX + 10, y, 12, sf::Color(150, 150, 150));
     y += lineH;
     drawText("\xe5\xb7\xa6\xe9\x94\xae:\xe5\x88\x9b\xe5\xbb\xba\xe7\x89\xa9\xe4\xbd\x93 \xe5\x8f\xb3\xe9\x94\xae\xe6\x8b\x96\xe6\x8b\xbd:\xe6\x96\xbd\xe5\x8a\xa0\xe5\x8a\x9b", panelX + 10, y, 11, sf::Color(180, 180, 180));
     y += lineH - 4;
-    drawText("1-5:\xe5\x88\x87\xe6\x8d\xa2\xe5\xbd\xa2\xe7\x8a\xb6 Space:\xe6\x9a\x82\xe5\x81\x9c", panelX + 10, y, 11, sf::Color(180, 180, 180));
+    drawText("1-5:\xe5\x88\x87\xe6\x8d\xa2\xe5\xbd\xa2\xe7\x8a\xb6 6:\xe6\xb5\x81\xe4\xbd\x93 Space:\xe6\x9a\x82\xe5\x81\x9c", panelX + 10, y, 11, sf::Color(180, 180, 180));
+    y += lineH - 4;
+    drawText("F:\xe6\xb0\xb4\xe9\xbe\x99\xe5\xa4\xb4 [/]:\xe7\xb2\x98\xe6\x80\xa7 -/=:\xe5\xaf\x86\xe5\xba\xa6", panelX + 10, y, 11, sf::Color(180, 180, 180));
     y += lineH - 4;
     drawText("R:\xe5\xbd\x95\xe5\x88\xb6 P:\xe5\x9b\x9e\xe6\x94\xbe S:\xe4\xbf\x9d\xe5\xad\x98 L:\xe5\x8a\xa0\xe8\xbd\xbd C:\xe6\xb8\x85\xe7\xa9\xba", panelX + 10, y, 11, sf::Color(180, 180, 180));
 }

@@ -24,6 +24,9 @@ set(SOURCES
     src/Recorder.cpp
     src/Renderer.cpp
     src/PhysicsWorld.cpp
+    src/SPHKernels.cpp
+    src/SPHFluid.cpp
+    src/FluidRenderer.cpp
 )
 
 # 可执行文件

@@ -1,5 +1,6 @@
 #include "PhysicsWorld.h"
 #include "Renderer.h"
+#include "FluidRenderer.h"
 #include "Recorder.h"
 #include <SFML/Graphics.hpp>
 #include <cstdlib>
@@ -24,20 +25,22 @@ int main() {
 
     PhysicsWorld world((float)WINDOW_WIDTH, (float)WINDOW_HEIGHT);
     Renderer renderer(window);
+    FluidRenderer fluidRenderer(window);
     Recorder recorder;
 
     bool paused = false;
     float simulationTime = 0.0f;
     float dt = 1.0f / 60.0f;
 
-    // 当前形状: 0=圆, 1=三角形, 2=矩形, 3=五边形, 4=软体
+    // 当前形状: 0=圆, 1=三角形, 2=矩形, 3=五边形, 4=软体, 5=流体
     int currentShape = 0;
     const char* shapeNames[] = {
         "\xe5\x9c\x86\xe5\xbd\xa2",
         "\xe4\xb8\x89\xe8\xa7\x92\xe5\xbd\xa2",
         "\xe7\x9f\xa9\xe5\xbd\xa2",
         "\xe4\xba\x94\xe8\xbe\xb9\xe5\xbd\xa2",
-        "\xe8\xbd\xaf\xe4\xbd\x93"
+        "\xe8\xbd\xaf\xe4\xbd\x93",
+        "\xe6\xb5\x81\xe4\xbd\x93"
     };
 
     // FPS计算
@@ -66,6 +69,29 @@ int main() {
                     case sf::Keyboard::Key::Num3: currentShape = 2; break;
                     case sf::Keyboard::Key::Num4: currentShape = 3; break;
                     case sf::Keyboard::Key::Num5: currentShape = 4; break;
+                    case sf::Keyboard::Key::Num6: currentShape = 5; break;
+                    case sf::Keyboard::Key::F:
+                        // 切换水龙头
+                        if (!world.getFluid().emitters.empty()) {
+                            world.getFluid().emitters[0].active = !world.getFluid().emitters[0].active;
+                        }
+                        break;
+                    case sf::Keyboard::Key::LBracket:
+                        // 减少粘性
+                        world.getFluid().params.viscosity = std::max(50.0f, world.getFluid().params.viscosity - 50.0f);
+                        break;
+                    case sf::Keyboard::Key::RBracket:
+                        // 增加粘性
+                        world.getFluid().params.viscosity = std::min(1000.0f, world.getFluid().params.viscosity + 50.0f);
+                        break;
+                    case sf::Keyboard::Key::Hyphen:
+                        // 减少密度
+                        world.getFluid().params.restDensity = std::max(200.0f, world.getFluid().params.restDensity - 100.0f);
+                        break;
+                    case sf::Keyboard::Key::Equal:
+                        // 增加密度
+                        world.getFluid().params.restDensity = std::min(3000.0f, world.getFluid().params.restDensity + 100.0f);
+                        break;
                     case sf::Keyboard::Key::C:
                         world.clear();
                         recorder.clear();
@@ -103,7 +129,7 @@ int main() {
 
                 if (mbEvt->button == sf::Mouse::Button::Left) {
                     // 不在UI面板区域创建
-                    if (pos.x > 300 || pos.y > 280) {
+                    if (pos.x > 300 || pos.y > 380) {
                         float r, g, b;
                         randomColor(r, g, b);
 
@@ -133,6 +159,10 @@ int main() {
                             auto sb = SoftBody::createCircle(pos, 30.0f, 10);
                             sb.colorR = r; sb.colorG = g; sb.colorB = b;
                             world.addSoftBody(sb);
+                        } else if (currentShape == 5) {
+                            // 流体模式：创建一块流体
+                            float spacing = world.getFluid().params.smoothingRadius * 0.5f;
+                            world.getFluid().addParticleBlock(pos, 80.0f, 80.0f, spacing);
                         }
                     }
                 }
@@ -163,7 +193,8 @@ int main() {
             simulationTime += dt;
 
             if (recorder.getState() == Recorder::State::Recording) {
-                recorder.captureFrame(simulationTime, world.getRigidBodies(), world.getSoftBodies());
+                recorder.captureFrame(simulationTime, world.getRigidBodies(),
+                                      world.getSoftBodies(), world.getFluid());
             }
         }
 
@@ -185,8 +216,18 @@ int main() {
             const FrameState* frame = recorder.nextFrame();
             if (frame) {
                 renderer.drawFrameState(*frame);
+                // 回放流体
+                if (frame->fluid.particleCount > 0) {
+                    fluidRenderer.renderFromPositions(frame->fluid.positions,
+                        frame->fluid.particleCount,
+                        world.getFluid().params.mass,
+                        world.getFluid().params.smoothingRadius);
+                }
             }
         } else {
+            // 先渲染流体(在物体底层)
+            fluidRenderer.render(world.getFluid());
+
             for (const auto& body : world.getRigidBodies()) {
                 renderer.drawRigidBody(body);
             }
@@ -202,11 +243,25 @@ int main() {
             renderer.drawForceLine(dragStart, currentMouse);
         }
 
+        // 水龙头指示器
+        if (!world.getFluid().emitters.empty() && world.getFluid().emitters[0].active) {
+            const auto& em = world.getFluid().emitters[0];
+            sf::CircleShape dot(5.0f);
+            dot.setOrigin(sf::Vector2f{5.0f, 5.0f});
+            dot.setPosition(sf::Vector2f{em.position.x, em.position.y});
+            dot.setFillColor(sf::Color(50, 200, 255, 200));
+            window.draw(dot);
+        }
+
         // UI
+        bool faucetActive = !world.getFluid().emitters.empty() && world.getFluid().emitters[0].active;
         renderer.drawUI(
             world.getObjectCount(), fps, paused,
             recorder.getState(), recorder.getFrameCount(),
-            shapeNames[currentShape]
+            shapeNames[currentShape],
+            world.getFluid().getParticleCount(),
+            faucetActive,
+            world.getFluid().params
         );
 
         window.display();

@@ -3,6 +3,7 @@
 #include "SoftBody.h"
 #include "Collision.h"
 #include "SpatialGrid.h"
+#include "SPHFluid.h"
 #include "Recorder.h"
 #include <vector>
 #include <unordered_map>
@@ -33,6 +34,10 @@ public:
     // 获取物体总数
     int getObjectCount() const;
 
+    // 获取流体系统
+    SPHFluid& getFluid() { return fluid; }
+    const SPHFluid& getFluid() const { return fluid; }
+
     // 通过ID查找刚体
     RigidBody* findRigidBody(uint32_t id);
 
@@ -49,6 +54,7 @@ public:
 private:
     std::vector<RigidBody> rigidBodies;
     std::vector<SoftBody> softBodies;
+    SPHFluid fluid;
     SpatialGrid spatialGrid;
 
     // 创建静态边界

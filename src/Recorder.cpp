@@ -13,7 +13,8 @@ void Recorder::stopRecording() {
 
 void Recorder::captureFrame(float timestamp,
                             const std::vector<RigidBody>& rigidBodies,
-                            const std::vector<SoftBody>& softBodies) {
+                            const std::vector<SoftBody>& softBodies,
+                            const SPHFluid& fluid) {
     if (state != State::Recording) return;
 
     FrameState frame;
@@ -50,6 +51,11 @@ void Recorder::captureFrame(float timestamp,
         frame.softBodies.push_back(sbs);
     }
 
+    // 流体状态
+    frame.fluid.particleCount = fluid.getParticleCount();
+    frame.fluid.positions = fluid.positions;
+    frame.fluid.velocities = fluid.velocities;
+
     frames.push_back(frame);
 }
 
@@ -66,7 +72,7 @@ void Recorder::stopPlayback() {
 const FrameState* Recorder::nextFrame() {
     if (state != State::Playing || frames.empty()) return nullptr;
     if (currentFrame >= (int)frames.size()) {
-        currentFrame = 0;  // 循环回放
+        currentFrame = 0;
     }
     return &frames[currentFrame++];
 }
@@ -75,7 +81,11 @@ bool Recorder::saveToFile(const std::string& filename) {
     std::ofstream file(filename, std::ios::binary);
     if (!file.is_open()) return false;
 
-    // 写入帧数
+    // v1格式: 写入魔数和版本
+    file.write((char*)&MAGIC, sizeof(MAGIC));
+    uint32_t version = VERSION_1;
+    file.write((char*)&version, sizeof(version));
+
     uint32_t frameCount = (uint32_t)frames.size();
     file.write((char*)&frameCount, sizeof(frameCount));
 
@@ -123,6 +133,16 @@ bool Recorder::saveToFile(const std::string& filename) {
                 file.write((char*)&s, sizeof(Spring));
             }
         }
+
+        // 写入流体
+        uint32_t fluidCount = (uint32_t)frame.fluid.particleCount;
+        file.write((char*)&fluidCount, sizeof(fluidCount));
+        for (int i = 0; i < (int)fluidCount; i++) {
+            file.write((char*)&frame.fluid.positions[i], sizeof(Vec2));
+        }
+        for (int i = 0; i < (int)fluidCount; i++) {
+            file.write((char*)&frame.fluid.velocities[i], sizeof(Vec2));
+        }
     }
 
     file.close();
@@ -135,9 +155,20 @@ bool Recorder::loadFromFile(const std::string& filename) {
 
     frames.clear();
 
-    uint32_t frameCount;
-    file.read((char*)&frameCount, sizeof(frameCount));
+    // 读取前4字节判断格式版本
+    uint32_t header;
+    file.read((char*)&header, sizeof(header));
 
+    if (header == MAGIC) {
+        // v1新格式
+        return loadV1Format(file);
+    } else {
+        // v0旧格式：header实际是frameCount
+        return loadLegacyFormat(file, header);
+    }
+}
+
+bool Recorder::loadLegacyFormat(std::ifstream& file, uint32_t frameCount) {
     for (uint32_t f = 0; f < frameCount; f++) {
         FrameState frame;
         file.read((char*)&frame.timestamp, sizeof(float));
@@ -187,6 +218,88 @@ bool Recorder::loadFromFile(const std::string& filename) {
                 file.read((char*)&sb.springs[j], sizeof(Spring));
             }
             frame.softBodies.push_back(sb);
+        }
+
+        // 旧格式无流体数据
+        frame.fluid.particleCount = 0;
+        frames.push_back(frame);
+    }
+
+    file.close();
+    return true;
+}
+
+bool Recorder::loadV1Format(std::ifstream& file) {
+    uint32_t version;
+    file.read((char*)&version, sizeof(version));
+
+    uint32_t frameCount;
+    file.read((char*)&frameCount, sizeof(frameCount));
+
+    for (uint32_t f = 0; f < frameCount; f++) {
+        FrameState frame;
+        file.read((char*)&frame.timestamp, sizeof(float));
+
+        // 读取刚体
+        uint32_t rbCount;
+        file.read((char*)&rbCount, sizeof(rbCount));
+        for (uint32_t i = 0; i < rbCount; i++) {
+            RigidBodyState rb;
+            file.read((char*)&rb.id, sizeof(rb.id));
+            file.read((char*)&rb.position, sizeof(Vec2));
+            file.read((char*)&rb.angle, sizeof(float));
+            file.read((char*)&rb.velocity, sizeof(Vec2));
+            file.read((char*)&rb.angularVelocity, sizeof(float));
+            file.read((char*)&rb.shapeType, sizeof(ShapeType));
+            file.read((char*)&rb.radius, sizeof(float));
+            file.read((char*)&rb.isStatic, sizeof(bool));
+            file.read((char*)&rb.colorR, sizeof(float));
+            file.read((char*)&rb.colorG, sizeof(float));
+            file.read((char*)&rb.colorB, sizeof(float));
+            uint32_t vertCount;
+            file.read((char*)&vertCount, sizeof(vertCount));
+            rb.localVertices.resize(vertCount);
+            for (uint32_t j = 0; j < vertCount; j++) {
+                file.read((char*)&rb.localVertices[j], sizeof(Vec2));
+            }
+            frame.rigidBodies.push_back(rb);
+        }
+
+        // 读取软体
+        uint32_t sbCount;
+        file.read((char*)&sbCount, sizeof(sbCount));
+        for (uint32_t i = 0; i < sbCount; i++) {
+            SoftBodyState sb;
+            file.read((char*)&sb.id, sizeof(sb.id));
+            file.read((char*)&sb.colorR, sizeof(float));
+            file.read((char*)&sb.colorG, sizeof(float));
+            file.read((char*)&sb.colorB, sizeof(float));
+            uint32_t ptCount;
+            file.read((char*)&ptCount, sizeof(ptCount));
+            sb.positions.resize(ptCount);
+            for (uint32_t j = 0; j < ptCount; j++) {
+                file.read((char*)&sb.positions[j], sizeof(Vec2));
+            }
+            uint32_t sprCount;
+            file.read((char*)&sprCount, sizeof(sprCount));
+            sb.springs.resize(sprCount);
+            for (uint32_t j = 0; j < sprCount; j++) {
+                file.read((char*)&sb.springs[j], sizeof(Spring));
+            }
+            frame.softBodies.push_back(sb);
+        }
+
+        // 读取流体
+        uint32_t fluidCount;
+        file.read((char*)&fluidCount, sizeof(fluidCount));
+        frame.fluid.particleCount = (int)fluidCount;
+        frame.fluid.positions.resize(fluidCount);
+        for (uint32_t i = 0; i < fluidCount; i++) {
+            file.read((char*)&frame.fluid.positions[i], sizeof(Vec2));
+        }
+        frame.fluid.velocities.resize(fluidCount);
+        for (uint32_t i = 0; i < fluidCount; i++) {
+            file.read((char*)&frame.fluid.velocities[i], sizeof(Vec2));
         }
 
         frames.push_back(frame);

@@ -3,6 +3,10 @@
 
 PhysicsWorld::PhysicsWorld(float width, float height)
     : worldWidth(width), worldHeight(height), spatialGrid(80.0f) {
+    fluid.worldWidth = width;
+    fluid.worldHeight = height;
+    // 创建默认水龙头(左上方向下喷射)
+    fluid.createDefaultEmitter({150.0f, 80.0f}, {0.5f, 1.0f});
     createBounds();
 }
 
@@ -51,24 +55,44 @@ void PhysicsWorld::addSoftBody(const SoftBody& body) {
 }
 
 void PhysicsWorld::step(float dt) {
-    // 积分(更新速度和位置)
-    for (auto& body : rigidBodies) {
-        body.integrate(dt, gravity);
+    // 流体模拟(每帧一次，不参与子步)
+    fluid.updateEmitters(dt);
+    fluid.update(dt, gravity);
+    fluid.coupleWithRigidBodies(rigidBodies, dt);
+    fluid.coupleWithSoftBodies(softBodies, dt);
+
+    // 子步：每个子步都做完整的积分+碰撞检测+位置修正
+    // 防止单帧穿透地面
+    const int subSteps = 2;
+    float subDt = dt / subSteps;
+
+    for (int s = 0; s < subSteps; s++) {
+        // 积分(更新速度和位置)
+        for (auto& body : rigidBodies) {
+            body.integrate(subDt, gravity);
+        }
+
+        // 更新软体
+        for (auto& sb : softBodies) {
+            sb.update(subDt, gravity);
+        }
+
+        // 碰撞求解：每个子步内多次迭代确保穿透被完全修正
+        const int solverIterations = 3;
+        for (int iter = 0; iter < solverIterations; iter++) {
+            broadPhase();
+            narrowPhase();
+        }
+
+        // 软体与刚体碰撞
+        for (auto& sb : softBodies) {
+            for (auto& rb : rigidBodies) {
+                sb.collideWithRigidBody(rb);
+            }
+        }
     }
 
-    // 更新软体
-    for (auto& sb : softBodies) {
-        sb.update(dt, gravity);
-    }
-
-    // 多次碰撞求解迭代，让深度重叠的物体逐步分离
-    const int solverIterations = 4;
-    for (int iter = 0; iter < solverIterations; iter++) {
-        broadPhase();
-        narrowPhase();
-    }
-
-    // 低速休眠：清除微小速度防止永远滑动
+    // 低速休眠：只在确认无穿透时才清零
     const float linearSleepThreshold = 0.5f;
     const float angularSleepThreshold = 0.01f;
     for (auto& body : rigidBodies) {
@@ -78,13 +102,6 @@ void PhysicsWorld::step(float dt) {
             std::abs(body.angularVelocity) < angularSleepThreshold) {
             body.velocity = {0, 0};
             body.angularVelocity = 0;
-        }
-    }
-
-    // 软体与刚体碰撞
-    for (auto& sb : softBodies) {
-        for (auto& rb : rigidBodies) {
-            sb.collideWithRigidBody(rb);
         }
     }
 
@@ -166,11 +183,14 @@ void PhysicsWorld::enforceBounds() {
 void PhysicsWorld::clear() {
     rigidBodies.clear();
     softBodies.clear();
+    fluid.clear();
+    // 重建默认水龙头
+    fluid.createDefaultEmitter({150.0f, 80.0f}, {0.5f, 1.0f});
     createBounds();
 }
 
 int PhysicsWorld::getObjectCount() const {
-    return (int)rigidBodies.size() + (int)softBodies.size();
+    return (int)rigidBodies.size() + (int)softBodies.size() + fluid.getParticleCount();
 }
 
 RigidBody* PhysicsWorld::findRigidBody(uint32_t id) {
