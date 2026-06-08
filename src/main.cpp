@@ -32,7 +32,7 @@ int main() {
     float simulationTime = 0.0f;
     float dt = 1.0f / 60.0f;
 
-    // 当前形状: 0=圆, 1=三角形, 2=矩形, 3=五边形, 4=软体, 5=流体
+    // 当前形状: 0=圆, 1=三角形, 2=矩形, 3=五边形, 4=软体, 5=流体, 6=爆破
     int currentShape = 0;
     const char* shapeNames[] = {
         "\xe5\x9c\x86\xe5\xbd\xa2",
@@ -40,7 +40,8 @@ int main() {
         "\xe7\x9f\xa9\xe5\xbd\xa2",
         "\xe4\xba\x94\xe8\xbe\xb9\xe5\xbd\xa2",
         "\xe8\xbd\xaf\xe4\xbd\x93",
-        "\xe6\xb5\x81\xe4\xbd\x93"
+        "\xe6\xb5\x81\xe4\xbd\x93",
+        "\xe7\x88\x86\xe7\xa0\xb4"
     };
 
     // FPS计算
@@ -52,6 +53,9 @@ int main() {
     // 鼠标拖拽
     bool rightDragging = false;
     Vec2 dragStart;
+
+    // 爆破参数
+    float explosionRadius = 50.0f;
 
     while (window.isOpen()) {
         while (const auto event = window.pollEvent()) {
@@ -70,6 +74,7 @@ int main() {
                     case sf::Keyboard::Key::Num4: currentShape = 3; break;
                     case sf::Keyboard::Key::Num5: currentShape = 4; break;
                     case sf::Keyboard::Key::Num6: currentShape = 5; break;
+                    case sf::Keyboard::Key::Num7: currentShape = 6; break;
                     case sf::Keyboard::Key::F:
                         // 切换水龙头
                         if (!world.getFluid().emitters.empty()) {
@@ -129,7 +134,7 @@ int main() {
 
                 if (mbEvt->button == sf::Mouse::Button::Left) {
                     // 不在UI面板区域创建
-                    if (pos.x > 300 || pos.y > 380) {
+                    if (pos.x > 300 || pos.y > 420) {
                         float r, g, b;
                         randomColor(r, g, b);
 
@@ -163,8 +168,16 @@ int main() {
                             // 流体模式：创建一块流体
                             float spacing = world.getFluid().params.smoothingRadius * 0.5f;
                             world.getFluid().addParticleBlock(pos, 80.0f, 80.0f, spacing);
+                        } else if (currentShape == 6) {
+                            // 爆破模式：定点爆破地形
+                            world.getTerrain().explodeAt(pos.x, pos.y, explosionRadius, 600.0f);
                         }
                     }
+                }
+
+                // 鼠标中键：无论当前模式都直接爆破
+                if (mbEvt->button == sf::Mouse::Button::Middle) {
+                    world.getTerrain().explodeAt(pos.x, pos.y, explosionRadius, 600.0f);
                 }
 
                 if (mbEvt->button == sf::Mouse::Button::Right) {
@@ -212,6 +225,9 @@ int main() {
 
         renderer.drawBounds((float)WINDOW_WIDTH, (float)WINDOW_HEIGHT);
 
+        // 绘制可破坏地形(在物体下方)
+        renderer.drawTerrain(world.getTerrain());
+
         if (recorder.getState() == Recorder::State::Playing) {
             const FrameState* frame = recorder.nextFrame();
             if (frame) {
@@ -253,6 +269,13 @@ int main() {
             window.draw(dot);
         }
 
+        // 爆破模式预览圈
+        if (currentShape == 6) {
+            sf::Vector2i mousePos = sf::Mouse::getPosition(window);
+            Vec2 mPos((float)mousePos.x, (float)mousePos.y);
+            renderer.drawExplosionPreview(mPos, explosionRadius);
+        }
+
         // UI
         bool faucetActive = !world.getFluid().emitters.empty() && world.getFluid().emitters[0].active;
         renderer.drawUI(
@@ -261,7 +284,8 @@ int main() {
             shapeNames[currentShape],
             world.getFluid().getParticleCount(),
             faucetActive,
-            world.getFluid().params
+            world.getFluid().params,
+            world.getTerrain().getAliveCellCount()
         );
 
         window.display();

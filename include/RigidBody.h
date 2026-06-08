@@ -42,6 +42,9 @@ public:
     // 是否静态物体
     bool isStatic = false;
 
+    // 生成帧计数(用于流体交互冷却期)
+    int spawnCooldown = 0;
+
     // 颜色(用于渲染)
     float colorR = 0.5f, colorG = 0.7f, colorB = 1.0f;
 

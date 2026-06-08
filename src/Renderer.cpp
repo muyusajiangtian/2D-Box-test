@@ -158,14 +158,15 @@ void Renderer::drawUI(int objectCount, float fps, bool paused,
                       Recorder::State recState, int recFrames,
                       const std::string& currentShape,
                       int fluidParticles, bool faucetActive,
-                      const SPHParams& fluidParams) {
+                      const SPHParams& fluidParams,
+                      int terrainCells) {
     if (!fontLoaded) return;
 
     float panelX = 10.0f;
     float panelY = 10.0f;
 
-    // 背景面板(加高以容纳流体信息)
-    sf::RectangleShape panel(sf::Vector2f{280.0f, 360.0f});
+    // 背景面板
+    sf::RectangleShape panel(sf::Vector2f{280.0f, 400.0f});
     panel.setPosition(sf::Vector2f{panelX, panelY});
     panel.setFillColor(sf::Color(20, 20, 30, 200));
     panel.setOutlineColor(sf::Color(80, 80, 120));
@@ -221,6 +222,11 @@ void Renderer::drawUI(int objectCount, float fps, bool paused,
     ss.str(""); ss << "\xe7\xb2\x98\xe6\x80\xa7:" << (int)fluidParams.viscosity
                    << " \xe5\xaf\x86\xe5\xba\xa6:" << (int)fluidParams.restDensity;
     drawText(ss.str(), panelX + 10, y, 11, sf::Color(180, 180, 200));
+    y += lineH;
+
+    // 地形信息
+    ss.str(""); ss << "\xe5\x9c\xb0\xe5\xbd\xa2\xe7\xbd\x91\xe6\xa0\xbc: " << terrainCells;
+    drawText(ss.str(), panelX + 10, y, 13, sf::Color(180, 140, 80));
     y += lineH + 4;
 
     drawText("--- \xe6\x93\x8d\xe4\xbd\x9c\xe6\x8f\x90\xe7\xa4\xba ---", panelX + 10, y, 12, sf::Color(150, 150, 150));
@@ -231,7 +237,7 @@ void Renderer::drawUI(int objectCount, float fps, bool paused,
     y += lineH - 4;
     drawText("F:\xe6\xb0\xb4\xe9\xbe\x99\xe5\xa4\xb4 [/]:\xe7\xb2\x98\xe6\x80\xa7 -/=:\xe5\xaf\x86\xe5\xba\xa6", panelX + 10, y, 11, sf::Color(180, 180, 180));
     y += lineH - 4;
-    drawText("R:\xe5\xbd\x95\xe5\x88\xb6 P:\xe5\x9b\x9e\xe6\x94\xbe S:\xe4\xbf\x9d\xe5\xad\x98 L:\xe5\x8a\xa0\xe8\xbd\xbd C:\xe6\xb8\x85\xe7\xa9\xba", panelX + 10, y, 11, sf::Color(180, 180, 180));
+    drawText("\xe4\xb8\xad\xe9\x94\xae:\xe7\x88\x86\xe7\xa0\xb4\xe5\x9c\xb0\xe5\xbd\xa2 R:\xe5\xbd\x95\xe5\x88\xb6 C:\xe6\xb8\x85\xe7\xa9\xba", panelX + 10, y, 11, sf::Color(180, 180, 180));
 }
 
 void Renderer::drawForceLine(const Vec2& start, const Vec2& end) {
@@ -263,4 +269,72 @@ void Renderer::drawBounds(float width, float height) {
     border.setOutlineColor(sf::Color(60, 60, 80));
     border.setOutlineThickness(2.0f);
     window.draw(border);
+}
+
+void Renderer::drawTerrain(const DestructibleTerrain& terrain) {
+    int gw = terrain.getGridWidth();
+    int gh = terrain.getGridHeight();
+    float cs = terrain.getCellSize();
+    float sx = terrain.getStartX();
+    float sy = terrain.getStartY();
+    const auto& cells = terrain.getCells();
+
+    for (int gy = 0; gy < gh; gy++) {
+        for (int gx = 0; gx < gw; gx++) {
+            const auto& cell = cells[gy * gw + gx];
+            if (!cell.alive) continue;
+
+            float x = sx + gx * cs;
+            float y = sy + gy * cs;
+
+            // 根据材质和耐久度选择颜色
+            sf::Color color;
+            float durRatio = cell.durability / cell.maxDurability;
+            switch (cell.material) {
+                case TerrainMaterial::Dirt:
+                    color = sf::Color(
+                        (uint8_t)(120 * durRatio + 40),
+                        (uint8_t)(80 * durRatio + 20),
+                        (uint8_t)(30 * durRatio + 10));
+                    break;
+                case TerrainMaterial::Gravel:
+                    color = sf::Color(
+                        (uint8_t)(100 * durRatio + 50),
+                        (uint8_t)(100 * durRatio + 50),
+                        (uint8_t)(80 * durRatio + 40));
+                    break;
+                case TerrainMaterial::Rock:
+                    color = sf::Color(
+                        (uint8_t)(80 * durRatio + 60),
+                        (uint8_t)(80 * durRatio + 60),
+                        (uint8_t)(90 * durRatio + 70));
+                    break;
+            }
+
+            sf::RectangleShape rect(sf::Vector2f{cs - 0.5f, cs - 0.5f});
+            rect.setPosition(sf::Vector2f{x + 0.25f, y + 0.25f});
+            rect.setFillColor(color);
+            window.draw(rect);
+        }
+    }
+
+    // 绘制碰撞边缘(调试可视化，半透明)
+    const auto& edges = terrain.getEdges();
+    for (const auto& edge : edges) {
+        sf::Vertex line[] = {
+            sf::Vertex{sf::Vector2f{edge.start.x, edge.start.y}, sf::Color(255, 255, 100, 40)},
+            sf::Vertex{sf::Vector2f{edge.end.x, edge.end.y}, sf::Color(255, 255, 100, 40)}
+        };
+        window.draw(line, 2, sf::PrimitiveType::Lines);
+    }
+}
+
+void Renderer::drawExplosionPreview(const Vec2& pos, float radius) {
+    sf::CircleShape circle(radius);
+    circle.setOrigin(sf::Vector2f{radius, radius});
+    circle.setPosition(sf::Vector2f{pos.x, pos.y});
+    circle.setFillColor(sf::Color(255, 100, 0, 40));
+    circle.setOutlineColor(sf::Color(255, 200, 0, 150));
+    circle.setOutlineThickness(2.0f);
+    window.draw(circle);
 }

@@ -27,6 +27,7 @@ set(SOURCES
     src/SPHKernels.cpp
     src/SPHFluid.cpp
     src/FluidRenderer.cpp
+    src/DestructibleTerrain.cpp
 )
 
 # 可执行文件

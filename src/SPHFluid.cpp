@@ -374,6 +374,9 @@ void SPHFluid::coupleWithRigidBodies(std::vector<RigidBody>& bodies, float dt) {
     float h = params.smoothingRadius;
 
     for (auto& body : bodies) {
+        // 冷却期内的新生物体跳过流体交互
+        if (body.spawnCooldown > 0) continue;
+
         if (body.isStatic) {
             // 静态刚体只推开粒子
             for (int i = 0; i < n; i++) {
@@ -422,12 +425,18 @@ void SPHFluid::coupleWithRigidBodies(std::vector<RigidBody>& bodies, float dt) {
                     positions[i] += normal * (-dist + 1.0f);
                     float vn = velocities[i].dot(normal);
                     if (vn < 0) {
-                        velocities[i] -= normal * (1.5f * vn);
+                        velocities[i] -= normal * (1.2f * vn);
                     }
+                    // 近壁阻尼：降低切向速度防止沸腾
+                    Vec2 tangent = {-normal.y, normal.x};
+                    float vt = velocities[i].dot(tangent);
+                    velocities[i] -= tangent * (vt * 0.1f);
                 } else if (dist < h * 0.5f) {
-                    // 排斥力
-                    float strength = (h * 0.5f - dist) / (h * 0.5f) * 2000.0f;
+                    // 排斥力(降低强度防止沸腾)
+                    float strength = (h * 0.5f - dist) / (h * 0.5f) * 800.0f;
                     velocities[i] += normal * (strength * dt);
+                    // 近壁阻尼
+                    velocities[i] *= 0.98f;
                 }
             }
             continue;
@@ -492,28 +501,30 @@ void SPHFluid::coupleWithRigidBodies(std::vector<RigidBody>& bodies, float dt) {
                 positions[i] += normal * (penetration + 1.0f);
                 float vn = velocities[i].dot(normal);
                 if (vn < 0) {
-                    velocities[i] -= normal * (1.5f * vn);
+                    velocities[i] -= normal * (1.2f * vn);
                 }
+                // 近壁阻尼
+                velocities[i] *= 0.97f;
                 submergedCount++;
 
-                // 粒子对刚体的反作用力(使用固定耦合系数，距离下限保护)
-                float forceMag = std::min(-vn * 300.0f, 5000.0f);
+                // 粒子对刚体的反作用力(降低耦合系数)
+                float forceMag = std::min(-vn * 150.0f, 3000.0f);
                 Vec2 particleForce = normal * forceMag;
                 totalForceOnBody += particleForce;
                 Vec2 r = contactPoint - body.position;
                 totalTorqueOnBody += r.cross(particleForce);
             } else if (dist < h) {
                 submergedCount++;
-                // 刚体运动推开周围粒子
+                // 刚体运动推开周围粒子(降低推力系数)
                 Vec2 bodyVelAtPoint = body.velocity + Vec2{-body.angularVelocity * (contactPoint.y - body.position.y),
                                                             body.angularVelocity * (contactPoint.x - body.position.x)};
                 float influence = 1.0f - dist / h;
-                velocities[i] += bodyVelAtPoint * (influence * 0.3f * dt * 60.0f);
+                velocities[i] += bodyVelAtPoint * (influence * 0.15f * dt * 60.0f);
             }
         }
 
         // 限制总力防止大量粒子同时重叠导致爆炸
-        float maxForce = 50000.0f;
+        float maxForce = 30000.0f;
         float forceLen = totalForceOnBody.length();
         if (forceLen > maxForce) {
             totalForceOnBody = totalForceOnBody * (maxForce / forceLen);
@@ -530,8 +541,8 @@ void SPHFluid::coupleWithRigidBodies(std::vector<RigidBody>& bodies, float dt) {
             Vec2 buoyancy = {0, -980.0f * submergedFraction * bodyArea * 0.005f};
             body.applyForce(buoyancy);
 
-            // 流体阻力(固定系数，限制submergedCount)
-            Vec2 drag = body.velocity * (-0.5f * effectiveCount);
+            // 流体阻力(降低系数，更柔和)
+            Vec2 drag = body.velocity * (-0.3f * effectiveCount);
             body.applyForce(drag);
 
             // 来自粒子的力

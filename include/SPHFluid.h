@@ -10,13 +10,13 @@
 struct SPHParams {
     float smoothingRadius = 16.0f;      // 光滑半径 h
     float restDensity = 18.0f;          // 静息密度(匹配mass=1000时的实际密度)
-    float gasConstant = 200000.0f;      // 气体常数(压力刚度)
-    float viscosity = 250.0f;           // 粘性系数
+    float gasConstant = 120000.0f;      // 气体常数(压力刚度，降低减少沸腾)
+    float viscosity = 350.0f;           // 粘性系数(提高增加阻尼)
     float mass = 1000.0f;               // 单粒子质量(大值使密度有意义)
     float surfaceTension = 3000.0f;     // 表面张力系数
     float surfaceThreshold = 0.05f;     // 表面法线检测阈值
-    float vorticityEpsilon = 8.0f;      // 涡度修正系数
-    float boundaryDamping = 0.5f;       // 边界反弹阻尼
+    float vorticityEpsilon = 5.0f;      // 涡度修正系数(降低减少扰动)
+    float boundaryDamping = 0.4f;       // 边界反弹阻尼
     int maxParticles = 4000;            // 最大粒子数
 };
 

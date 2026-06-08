@@ -4,6 +4,7 @@
 #include "Collision.h"
 #include "SpatialGrid.h"
 #include "SPHFluid.h"
+#include "DestructibleTerrain.h"
 #include "Recorder.h"
 #include <vector>
 #include <unordered_map>
@@ -38,6 +39,10 @@ public:
     SPHFluid& getFluid() { return fluid; }
     const SPHFluid& getFluid() const { return fluid; }
 
+    // 获取可破坏地形
+    DestructibleTerrain& getTerrain() { return terrain; }
+    const DestructibleTerrain& getTerrain() const { return terrain; }
+
     // 通过ID查找刚体
     RigidBody* findRigidBody(uint32_t id);
 
@@ -55,6 +60,7 @@ private:
     std::vector<RigidBody> rigidBodies;
     std::vector<SoftBody> softBodies;
     SPHFluid fluid;
+    DestructibleTerrain terrain;
     SpatialGrid spatialGrid;
 
     // 创建静态边界
@@ -65,6 +71,9 @@ private:
 
     // 窄相位碰撞检测和响应
     void narrowPhase();
+
+    // 刚体与地形碰撞检测
+    void terrainCollision();
 
     // 边界约束
     void enforceBounds();
